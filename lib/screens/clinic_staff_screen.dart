@@ -34,6 +34,239 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
   String _patientSearchQuery = '';
   final List<PatientProfile> _patients = List.from(DentalClinicData.samplePatients);
 
+  // Clinic Operatory Chairs State (TC-11)
+  final Map<int, String?> _chairAssignments = {1: null, 2: null};
+
+  // Synchronize chairs with current in-treatment appointments
+  void _syncChairs() {
+    for (int c = 1; c <= 2; c++) {
+      final aptId = _chairAssignments[c];
+      if (aptId != null) {
+        final exists = widget.appointments.any(
+            (a) => a.id == aptId && a.status == 'In Treatment');
+        if (!exists) {
+          _chairAssignments[c] = null;
+        }
+      }
+    }
+
+    // Auto-place any 'In Treatment' appointments that are not yet assigned to a chair
+    final unassigned = widget.appointments
+        .where((a) =>
+            a.status == 'In Treatment' &&
+            _chairAssignments[1] != a.id &&
+            _chairAssignments[2] != a.id)
+        .toList();
+
+    for (final apt in unassigned) {
+      if (_chairAssignments[1] == null) {
+        _chairAssignments[1] = apt.id;
+      } else if (_chairAssignments[2] == null) {
+        _chairAssignments[2] = apt.id;
+      }
+    }
+  }
+
+  AppointmentRecord? _getChairOccupant(int chairNum) {
+    final aptId = _chairAssignments[chairNum];
+    if (aptId != null) {
+      try {
+        final apt = widget.appointments.firstWhere((a) => a.id == aptId);
+        if (apt.status == 'In Treatment') return apt;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  // Lookup patient allergy for clinical alerts (TC-12)
+  String? _getPatientAllergy(AppointmentRecord apt) {
+    final cleanName = apt.patientName.toLowerCase().replaceAll(',', '').trim();
+    for (final p in _patients) {
+      final pClean = p.name.toLowerCase().replaceAll(',', '').trim();
+      if (pClean == cleanName ||
+          (apt.email.isNotEmpty &&
+              p.email.toLowerCase() == apt.email.toLowerCase()) ||
+          cleanName.contains(pClean) ||
+          pClean.contains(cleanName)) {
+        if (p.allergies.isNotEmpty && p.allergies.toLowerCase() != 'none') {
+          return p.allergies;
+        }
+      }
+    }
+    if (apt.notes != null && apt.notes!.toLowerCase().contains('allerg')) {
+      return apt.notes;
+    }
+    return null;
+  }
+
+  void _handleCallPatient(AppointmentRecord apt) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.phone_in_talk, color: Colors.white, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Dialing ${apt.patientName} (${apt.contact})...'),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFF10B981),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _handleSmsPatient(AppointmentRecord apt) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.sms, color: Colors.white, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Sent SMS reminder template to ${apt.contact}.'),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFF2563EB),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _showCallToChairDialog(AppointmentRecord apt) {
+    int selectedChair = 1;
+    if (_chairAssignments[1] != null && _chairAssignments[2] == null) {
+      selectedChair = 2;
+    }
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final chair1Occupant = _getChairOccupant(1);
+          final chair2Occupant = _getChairOccupant(2);
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Row(
+              children: const [
+                Icon(Icons.chair_alt_rounded, color: Color(0xFF003B81)),
+                SizedBox(width: 10),
+                Text('Assign Operatory Chair',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Patient: ${apt.patientName}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${apt.serviceName} • ${apt.dentistName}',
+                    style: const TextStyle(color: Colors.grey, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Select Operatory Dental Chair (TC-11):',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 10),
+                  _buildChairSelectTile(
+                    chairNum: 1,
+                    occupant: chair1Occupant,
+                    isSelected: selectedChair == 1,
+                    onTap: chair1Occupant != null && chair1Occupant.id != apt.id
+                        ? null
+                        : () => setDialogState(() => selectedChair = 1),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildChairSelectTile(
+                    chairNum: 2,
+                    occupant: chair2Occupant,
+                    isSelected: selectedChair == 2,
+                    onTap: chair2Occupant != null && chair2Occupant.id != apt.id
+                        ? null
+                        : () => setDialogState(() => selectedChair = 2),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF003B81),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                icon: const Icon(Icons.check, size: 16),
+                label: const Text('Seat Patient in Chair'),
+                onPressed: () {
+                  setState(() {
+                    _chairAssignments[selectedChair] = apt.id;
+                    final otherChair = selectedChair == 1 ? 2 : 1;
+                    if (_chairAssignments[otherChair] == apt.id) {
+                      _chairAssignments[otherChair] = null;
+                    }
+                  });
+                  widget.onUpdateAppointmentStatus(
+                    apt.id,
+                    'In Treatment',
+                    notes: 'Seated at Operatory Chair $selectedChair',
+                  );
+                  Navigator.of(ctx).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          '${apt.patientName} seated in Chair $selectedChair! Live board updated.'),
+                      backgroundColor: const Color(0xFF2563EB),
+                    ),
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _handleFinishProcedure(AppointmentRecord apt) {
+    setState(() {
+      if (_chairAssignments[1] == apt.id) _chairAssignments[1] = null;
+      if (_chairAssignments[2] == apt.id) _chairAssignments[2] = null;
+    });
+    widget.onUpdateAppointmentStatus(
+      apt.id,
+      'Completed',
+      notes: 'Procedure finished & chair released for sanitization',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            '${apt.patientName}\'s procedure completed! Chair released and ready for sanitization.'),
+        backgroundColor: Colors.purple,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -263,6 +496,9 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
             ),
           ),
 
+          // Live Clinic Chair Occupancy Board (TC-11)
+          _buildChairBoardWidget(),
+
           // Main Tabs
           Expanded(
             child: TabBarView(
@@ -345,6 +581,415 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
   }
 
   // -------------------------------------------------------------
+  // OPERATORY CHAIR OCCUPANCY MONITOR (TC-11)
+  // -------------------------------------------------------------
+  Widget _buildChairBoardWidget() {
+    _syncChairs();
+    final chair1 = _getChairOccupant(1);
+    final chair2 = _getChairOccupant(2);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: Colors.grey.shade200, width: 1),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF003B81).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Icon(Icons.chair_alt_rounded,
+                        size: 16, color: Color(0xFF003B81)),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'CLINIC CHAIR OCCUPANCY (TC-11)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.4,
+                      color: Color(0xFF003B81),
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: const [
+                    Icon(Icons.circle, size: 6, color: Color(0xFF10B981)),
+                    SizedBox(width: 4),
+                    Text(
+                      'Live Operatory',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF10B981),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _buildChairCard(chairNumber: 1, occupant: chair1)),
+              const SizedBox(width: 10),
+              Expanded(child: _buildChairCard(chairNumber: 2, occupant: chair2)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChairCard(
+      {required int chairNumber, required AppointmentRecord? occupant}) {
+    final isOccupied = occupant != null;
+    final accentColor =
+        isOccupied ? const Color(0xFF2563EB) : const Color(0xFF10B981);
+    final bgColor =
+        isOccupied ? const Color(0xFFEFF6FF) : const Color(0xFFF0FDF4);
+    final borderColor =
+        isOccupied ? const Color(0xFFBFDBFE) : const Color(0xFFBBF7D0);
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.chair_outlined,
+                    size: 15,
+                    color: accentColor,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Chair $chairNumber',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: accentColor,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  isOccupied ? 'Occupied' : 'Available',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (isOccupied) ...[
+            Text(
+              occupant.patientName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                color: Colors.black87,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              '${occupant.serviceName} • ${occupant.dentistName}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10, color: Colors.black54),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              height: 26,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.purple,
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+                onPressed: () => _handleFinishProcedure(occupant),
+                child: const Text(
+                  'Finish & Release',
+                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ] else ...[
+            const Text(
+              'Operatory Ready',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 11,
+                color: Color(0xFF047857),
+              ),
+            ),
+            const SizedBox(height: 1),
+            const Text(
+              'Sanitized for next patient',
+              style: TextStyle(fontSize: 10, color: Colors.black54),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              height: 26,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF047857),
+                  side: const BorderSide(color: Color(0xFF6EE7B7)),
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+                onPressed: () {
+                  final confirmed = widget.appointments
+                      .where((a) => a.status == 'Confirmed')
+                      .toList();
+                  if (confirmed.isNotEmpty) {
+                    _showCallToChairDialog(confirmed.first);
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                            'Chair is sanitized and available for upcoming appointments.'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  }
+                },
+                child: const Text(
+                  'Ready / Clean',
+                  style:
+                      TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChairSelectTile({
+    required int chairNum,
+    required AppointmentRecord? occupant,
+    required bool isSelected,
+    required VoidCallback? onTap,
+  }) {
+    final isOccupied = occupant != null;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color(0xFF003B81).withValues(alpha: 0.08)
+              : (isOccupied ? Colors.grey.shade100 : Colors.white),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected
+                ? const Color(0xFF003B81)
+                : (isOccupied
+                    ? Colors.grey.shade300
+                    : const Color(0xFF10B981)),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.chair_alt_rounded,
+              color: isSelected
+                  ? const Color(0xFF003B81)
+                  : (isOccupied ? Colors.grey : const Color(0xFF10B981)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Operatory Chair $chairNum',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color:
+                          isSelected ? const Color(0xFF003B81) : Colors.black87,
+                    ),
+                  ),
+                  Text(
+                    isOccupied
+                        ? 'Occupied by ${occupant.patientName}'
+                        : 'Available (Sanitized & Ready)',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isOccupied
+                          ? Colors.red.shade700
+                          : const Color(0xFF059669),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isSelected)
+              const Icon(Icons.check_circle,
+                  color: Color(0xFF003B81), size: 20)
+            else if (isOccupied)
+              const Icon(Icons.lock_clock, color: Colors.grey, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // CLINICAL ALLERGY ALERT BANNER (TC-12)
+  // -------------------------------------------------------------
+  Widget _buildAllergyBanner(String allergyText) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFCA5A5), width: 1.2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              color: Color(0xFFDC2626), size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'CLINICAL ALERT: Medical / Drug Allergy Disclosed (TC-12)',
+                  style: TextStyle(
+                    color: Color(0xFF991B1B),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  allergyText,
+                  style: const TextStyle(
+                    color: Color(0xFFDC2626),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Verify contraindications before prescribing antibiotics or treatment.',
+                  style: TextStyle(
+                    color: Color(0xFF7F1D1D),
+                    fontSize: 10.5,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Quick Call / SMS Contact Pill
+  Widget _buildContactActionButton({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
   // TAB 1: PENDING APPROVAL QUEUE
   // -------------------------------------------------------------
   Widget _buildApprovalQueueTab() {
@@ -382,6 +1027,7 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
       itemCount: pendingList.length,
       itemBuilder: (context, index) {
         final apt = pendingList[index];
+        final allergy = _getPatientAllergy(apt);
 
         return Card(
           elevation: 2,
@@ -421,6 +1067,10 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
                   ],
                 ),
                 const SizedBox(height: 8),
+
+                // Clinical Allergy Warning Banner (TC-12)
+                if (allergy != null) _buildAllergyBanner(allergy),
+
                 Text(
                   'Service: ${apt.serviceName}',
                   style: const TextStyle(fontWeight: FontWeight.w600),
@@ -429,8 +1079,36 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
                     style: const TextStyle(color: Colors.black87)),
                 Text('Slot: ${apt.date} at ${apt.time}',
                     style: const TextStyle(color: Colors.black87)),
-                Text('Contact: ${apt.contact} • ${apt.email}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(Icons.phone_outlined,
+                        size: 14, color: Colors.grey),
+                    const SizedBox(width: 4),
+                    Text(apt.contact,
+                        style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.black87,
+                            fontWeight: FontWeight.w500)),
+                    const SizedBox(width: 8),
+                    _buildContactActionButton(
+                      icon: Icons.call,
+                      label: 'Call',
+                      color: const Color(0xFF10B981),
+                      onTap: () => _handleCallPatient(apt),
+                    ),
+                    const SizedBox(width: 6),
+                    _buildContactActionButton(
+                      icon: Icons.sms_outlined,
+                      label: 'SMS',
+                      color: const Color(0xFF2563EB),
+                      onTap: () => _handleSmsPatient(apt),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text('Email: ${apt.email}',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 const Divider(height: 20),
 
                 // Approval Action Buttons
@@ -592,11 +1270,24 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
                   itemCount: filtered.length,
                   itemBuilder: (context, i) {
                     final apt = filtered[i];
+                    final allergy = _getPatientAllergy(apt);
+
+                    int? seatedChair;
+                    if (apt.status == 'In Treatment') {
+                      if (_chairAssignments[1] == apt.id) seatedChair = 1;
+                      if (_chairAssignments[2] == apt.id) seatedChair = 2;
+                    }
 
                     Color statusColor = Colors.grey;
-                    if (apt.status == 'Pending') statusColor = const Color(0xFFF59E0B);
-                    if (apt.status == 'Confirmed') statusColor = const Color(0xFF10B981);
-                    if (apt.status == 'In Treatment') statusColor = const Color(0xFF2563EB);
+                    if (apt.status == 'Pending') {
+                      statusColor = const Color(0xFFF59E0B);
+                    }
+                    if (apt.status == 'Confirmed') {
+                      statusColor = const Color(0xFF10B981);
+                    }
+                    if (apt.status == 'In Treatment') {
+                      statusColor = const Color(0xFF2563EB);
+                    }
                     if (apt.status == 'Completed') statusColor = Colors.purple;
                     if (apt.status == 'Cancelled') statusColor = Colors.red;
 
@@ -643,14 +1334,78 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
                               ],
                             ),
                             const SizedBox(height: 8),
+
+                            // Clinical Allergy Warning Banner (TC-12)
+                            if (allergy != null) _buildAllergyBanner(allergy),
+
                             Text(
                               apt.patientName,
                               style: const TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 15),
                             ),
-                            Text('${apt.serviceName} | Doctor: ${apt.dentistName}',
+                            Text(
+                                '${apt.serviceName} | Doctor: ${apt.dentistName}',
                                 style: const TextStyle(
                                     color: Colors.grey, fontSize: 12)),
+                            const SizedBox(height: 4),
+
+                            // Contact Row with Call & SMS
+                            Row(
+                              children: [
+                                const Icon(Icons.phone_outlined,
+                                    size: 13, color: Colors.grey),
+                                const SizedBox(width: 4),
+                                Text(apt.contact,
+                                    style: const TextStyle(
+                                        fontSize: 12, color: Colors.black87)),
+                                const SizedBox(width: 8),
+                                _buildContactActionButton(
+                                  icon: Icons.call,
+                                  label: 'Call',
+                                  color: const Color(0xFF10B981),
+                                  onTap: () => _handleCallPatient(apt),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildContactActionButton(
+                                  icon: Icons.sms_outlined,
+                                  label: 'SMS',
+                                  color: const Color(0xFF2563EB),
+                                  onTap: () => _handleSmsPatient(apt),
+                                ),
+                              ],
+                            ),
+
+                            // Seated Chair Badge
+                            if (seatedChair != null) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                      color: const Color(0xFF93C5FD), width: 1),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.chair_alt_rounded,
+                                        size: 13, color: Color(0xFF2563EB)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Currently Seated: Operatory Chair $seatedChair',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF1D4ED8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
                             if (apt.notes != null) ...[
                               const SizedBox(height: 4),
                               Text('Notes: ${apt.notes}',
@@ -676,10 +1431,8 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
                                         size: 14),
                                     label: const Text('Call to Chair',
                                         style: TextStyle(fontSize: 11)),
-                                    onPressed: () {
-                                      widget.onUpdateAppointmentStatus(
-                                          apt.id, 'In Treatment');
-                                    },
+                                    onPressed: () =>
+                                        _showCallToChairDialog(apt),
                                   ),
                                 if (apt.status == 'In Treatment')
                                   ElevatedButton.icon(
@@ -691,12 +1444,11 @@ class _ClinicStaffScreenState extends State<ClinicStaffScreen>
                                     ),
                                     icon: const Icon(Icons.check_circle,
                                         size: 14),
-                                    label: const Text('Finish Procedure',
+                                    label: const Text(
+                                        'Finish Procedure (Release Chair)',
                                         style: TextStyle(fontSize: 11)),
-                                    onPressed: () {
-                                      widget.onUpdateAppointmentStatus(
-                                          apt.id, 'Completed');
-                                    },
+                                    onPressed: () =>
+                                        _handleFinishProcedure(apt),
                                   ),
                                 TextButton.icon(
                                   icon: const Icon(Icons.note_add_outlined,

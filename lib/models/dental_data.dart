@@ -426,7 +426,7 @@ class DentalClinicData {
       contact: '0987654321',
       email: 'kim@gmail.com',
       bloodType: 'O+',
-      allergies: 'None reported',
+      allergies: 'Penicillin & Amoxicillin Allergy (Severe)',
       treatmentHistory: [
         '08/15/2026 - Comprehensive Teeth Cleaning',
         '09/11/2026 - Dental Bracing Consultation & Setup',
