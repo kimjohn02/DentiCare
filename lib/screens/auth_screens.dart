@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/dental_data.dart';
 import '../services/firebase_service.dart';
 
@@ -7,6 +8,7 @@ class LoginScreen extends StatefulWidget {
   final Function(UserAccount user) onLoginSuccess;
   final VoidCallback onNavigateToRegister;
   final VoidCallback onBackToHome;
+  final String? initialUsername;
 
   const LoginScreen({
     super.key,
@@ -14,6 +16,7 @@ class LoginScreen extends StatefulWidget {
     required this.onLoginSuccess,
     required this.onNavigateToRegister,
     required this.onBackToHome,
+    this.initialUsername,
   });
 
   @override
@@ -21,10 +24,32 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _usernameCtrl = TextEditingController(text: 'kim_lupogan');
-  final _passwordCtrl = TextEditingController(text: 'password123');
+  late final TextEditingController _usernameCtrl;
+  late final TextEditingController _passwordCtrl;
   bool _obscurePassword = true;
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final hasInitialUser =
+        widget.initialUsername != null && widget.initialUsername!.isNotEmpty;
+    _usernameCtrl = TextEditingController(
+        text: hasInitialUser ? widget.initialUsername! : 'kim_lupogan');
+    _passwordCtrl =
+        TextEditingController(text: hasInitialUser ? '' : 'password123');
+  }
+
+  @override
+  void didUpdateWidget(covariant LoginScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialUsername != oldWidget.initialUsername &&
+        widget.initialUsername != null &&
+        widget.initialUsername!.isNotEmpty) {
+      _usernameCtrl.text = widget.initialUsername!;
+      _passwordCtrl.clear();
+    }
+  }
 
   @override
   void dispose() {
@@ -342,6 +367,7 @@ class _LoginScreenState extends State<LoginScreen> {
           decoration: InputDecoration(
             filled: true,
             fillColor: const Color(0xFFF0F4FA),
+            counterText: '',
             hintText: hintText ?? 'Enter $label',
             hintStyle:
                 const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
@@ -507,6 +533,18 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       return;
     }
 
+    final contact = _contactNumber.text.trim();
+    if (!RegExp(r'^\d{11}$').hasMatch(contact)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Contact Number must be exactly 11 digits (e.g., 09123456789).'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     final fullName = _middleInitial.text.trim().isNotEmpty
@@ -519,18 +557,24 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         email: _email.text.trim(),
         password: _password.text.trim(),
         fullName: fullName,
-        contactNumber: _contactNumber.text.trim().isNotEmpty
-            ? _contactNumber.text.trim()
-            : '0987-654-3210',
+        contactNumber: contact,
         birthday: _birthday.text.trim(),
         sex: _selectedSex,
       );
+
+      // Sign out the temporary Firebase registration session so user verifies login
+      try {
+        await DentiFirebaseService.signOut();
+      } catch (e) {
+        debugPrint('Sign out after registration error: $e');
+      }
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Patient registration successful! Welcome to DentiCare.'),
+          content: Text(
+              'Registration successful! Please log in with your new account.'),
           backgroundColor: Color(0xFF10B981),
         ),
       );
@@ -847,9 +891,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     _buildInputField(
                       'Contact Number',
                       _contactNumber,
-                      hintText: '0987-654-3210',
-                      keyboardType: TextInputType.phone,
+                      hintText: 'e.g. 09123456789',
+                      keyboardType: TextInputType.number,
                       prefixIcon: Icons.phone_outlined,
+                      maxLength: 11,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(11),
+                      ],
                     ),
                     const SizedBox(height: 28),
 
@@ -929,6 +978,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     TextInputType? keyboardType,
     IconData? prefixIcon,
     Widget? suffixIcon,
+    int? maxLength,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -946,10 +997,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           controller: controller,
           obscureText: isPassword,
           keyboardType: keyboardType,
+          maxLength: maxLength,
+          maxLengthEnforcement: MaxLengthEnforcement.enforced,
+          inputFormatters: inputFormatters,
           style: const TextStyle(fontSize: 13, color: Color(0xFF0F172A)),
           decoration: InputDecoration(
             filled: true,
             fillColor: const Color(0xFFF0F4FA),
+            counterText: '',
             hintText: hintText ?? 'Enter $label',
             hintStyle:
                 const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),

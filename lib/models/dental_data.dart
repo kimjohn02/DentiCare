@@ -187,6 +187,7 @@ class PatientNotification {
   final Color color;
   final bool isRead;
   final String? routeAction;
+  final String? patientEmail;
 
   const PatientNotification({
     required this.id,
@@ -197,6 +198,7 @@ class PatientNotification {
     required this.color,
     this.isRead = false,
     this.routeAction,
+    this.patientEmail,
   });
 
   PatientNotification copyWith({
@@ -211,6 +213,7 @@ class PatientNotification {
       color: color,
       isRead: isRead ?? this.isRead,
       routeAction: routeAction,
+      patientEmail: patientEmail,
     );
   }
 }
@@ -526,6 +529,7 @@ class DentalClinicData {
       color: Color(0xFF10B981),
       isRead: false,
       routeAction: 'bookings',
+      patientEmail: 'kim@gmail.com',
     ),
     const PatientNotification(
       id: 'notif_2',
@@ -536,6 +540,7 @@ class DentalClinicData {
       icon: Icons.chair_rounded,
       color: Color(0xFFF59E0B),
       isRead: false,
+      patientEmail: 'kim@gmail.com',
     ),
     const PatientNotification(
       id: 'notif_3',
@@ -547,6 +552,7 @@ class DentalClinicData {
       color: Color(0xFF2563EB),
       isRead: true,
       routeAction: 'bookings',
+      patientEmail: 'kim@gmail.com',
     ),
     const PatientNotification(
       id: 'notif_4',
@@ -557,6 +563,7 @@ class DentalClinicData {
       icon: Icons.health_and_safety_rounded,
       color: Color(0xFF0D9488),
       isRead: true,
+      patientEmail: 'kim@gmail.com',
     ),
   ];
 }

@@ -227,14 +227,6 @@ class PatientAccountView extends StatelessWidget {
                       letterSpacing: 0.3,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Patient Portal ID: #DC-${user.id.hashCode.abs().toString().substring(0, 5)}',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
-                      fontSize: 12,
-                    ),
-                  ),
                   const SizedBox(height: 8),
                   Container(
                     padding:

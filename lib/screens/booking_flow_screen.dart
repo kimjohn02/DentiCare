@@ -9,6 +9,7 @@ class BookingFlowScreen extends StatefulWidget {
   final Function(AppointmentRecord) onAppointmentBooked;
   final List<DentalService>? services;
   final List<Dentist>? dentists;
+  final UserAccount? currentUser;
 
   const BookingFlowScreen({
     super.key,
@@ -19,6 +20,7 @@ class BookingFlowScreen extends StatefulWidget {
     required this.onAppointmentBooked,
     this.services,
     this.dentists,
+    this.currentUser,
   });
 
   @override
@@ -34,6 +36,11 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
   String _selectedDate = '09/11/2026';
   AppointmentSlot? _selectedSlot = DentalClinicData.availableSlots[0];
 
+  // Patient Info State (populated strictly from logged-in patient account)
+  late final TextEditingController _nameController;
+  late final TextEditingController _contactController;
+  late final TextEditingController _emailController;
+
   @override
   void initState() {
     super.initState();
@@ -41,15 +48,28 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
     final dList = widget.dentists ?? DentalClinicData.dentists;
     _selectedService = sList.isNotEmpty ? sList[0] : DentalClinicData.services[0];
     _selectedDentist = dList.length > 1 ? dList[1] : dList[0];
+
+    _nameController =
+        TextEditingController(text: widget.currentUser?.fullName ?? '');
+    _contactController =
+        TextEditingController(text: widget.currentUser?.contactNumber ?? '');
+    _emailController =
+        TextEditingController(text: widget.currentUser?.email ?? '');
   }
 
-  // Patient Info State (Matches documented persona: Kim Macpao Lupogan)
-  final TextEditingController _nameController =
-      TextEditingController(text: 'Lupogan, Kim Macpao');
-  final TextEditingController _contactController =
-      TextEditingController(text: '0987654321');
-  final TextEditingController _emailController =
-      TextEditingController(text: 'kim@gmail.com');
+  @override
+  void didUpdateWidget(covariant BookingFlowScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentUser?.id != widget.currentUser?.id ||
+        oldWidget.currentUser?.contactNumber !=
+            widget.currentUser?.contactNumber ||
+        oldWidget.currentUser?.fullName != widget.currentUser?.fullName ||
+        oldWidget.currentUser?.email != widget.currentUser?.email) {
+      _nameController.text = widget.currentUser?.fullName ?? '';
+      _contactController.text = widget.currentUser?.contactNumber ?? '';
+      _emailController.text = widget.currentUser?.email ?? '';
+    }
+  }
 
   @override
   void dispose() {
@@ -154,17 +174,17 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Please check your email or SMS',
+              'Please check your Notifications & Bookings tab for Clinic Staff confirmation.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF2563EB),
               ),
             ),
             const SizedBox(height: 12),
             Text(
-              'Confirmation sent to: ${_emailController.text.trim()}',
+              'Booked under account: ${_emailController.text.trim()}',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
@@ -1507,7 +1527,7 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
                     Icons.person_outline_rounded,
                     'Name:',
                     _nameController.text.trim().isEmpty
-                        ? 'Lupogan, Kim Macpao'
+                        ? 'Not provided'
                         : _nameController.text.trim(),
                     isDark,
                   ),
@@ -1516,7 +1536,7 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
                     Icons.phone_outlined,
                     'Contact:',
                     _contactController.text.trim().isEmpty
-                        ? '0987654321'
+                        ? 'Not provided'
                         : _contactController.text.trim(),
                     isDark,
                   ),
@@ -1525,7 +1545,7 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
                     Icons.mail_outline_rounded,
                     'Email:',
                     _emailController.text.trim().isEmpty
-                        ? 'kim@gmail.com'
+                        ? 'Not provided'
                         : _emailController.text.trim(),
                     isDark,
                   ),

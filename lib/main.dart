@@ -150,6 +150,7 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
   UserAccount? _currentUser = DentalClinicData.sampleUsers[0];
   String _activeRole = 'Patient'; // 'Patient', 'Clinic Staff', 'Administrator'
   int _navIndex = 0; // 0: Home, 1: Book, 2: My Appointments, 3: Account
+  String? _lastRegisteredUsername;
 
   // In-memory Shared State
   final List<UserAccount> _users = List.from(DentalClinicData.sampleUsers);
@@ -199,6 +200,16 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
   List<PatientNotification> _notifications =
       List.from(DentalClinicData.sampleNotifications);
 
+  bool _isCurrentPatientAppointment(AppointmentRecord apt, UserAccount user) {
+    final userEmail = user.email.trim().toLowerCase();
+    final aptEmail = apt.email.trim().toLowerCase();
+    if (userEmail.isNotEmpty && aptEmail.isNotEmpty) {
+      return aptEmail == userEmail;
+    }
+    return apt.patientName.trim().toLowerCase() ==
+        user.fullName.trim().toLowerCase();
+  }
+
   void _markNotificationAsRead(String id) {
     setState(() {
       final idx = _notifications.indexWhere((n) => n.id == id);
@@ -209,9 +220,15 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
   }
 
   void _markAllNotificationsAsRead() {
+    final currentEmail = _currentUser?.email.trim().toLowerCase();
+    if (currentEmail == null || currentEmail.isEmpty) return;
     setState(() {
-      _notifications =
-          _notifications.map((n) => n.copyWith(isRead: true)).toList();
+      _notifications = _notifications.map((n) {
+        if (n.patientEmail?.trim().toLowerCase() == currentEmail) {
+          return n.copyWith(isRead: true);
+        }
+        return n;
+      }).toList();
     });
   }
 
@@ -236,6 +253,7 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
           color: const Color(0xFF2563EB),
           isRead: false,
           routeAction: 'bookings',
+          patientEmail: record.email.trim(),
         ),
       );
       if (_activeRole == 'Patient') {
@@ -268,6 +286,7 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
               color: const Color(0xFF10B981),
               isRead: false,
               routeAction: 'bookings',
+              patientEmail: apt.email.trim(),
             ),
           );
         }
@@ -276,6 +295,13 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
   }
 
   void _cancelAppointment(String aptId) {
+    if (_activeRole == 'Patient' && _currentUser != null) {
+      final idx = _appointments.indexWhere((a) => a.id == aptId);
+      if (idx == -1 ||
+          !_isCurrentPatientAppointment(_appointments[idx], _currentUser!)) {
+        return;
+      }
+    }
     _updateAppointmentStatus(aptId, 'Cancelled',
         notes: 'Cancelled by patient');
     ScaffoldMessenger.of(context).showSnackBar(
@@ -375,8 +401,12 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
   }
 
   void _logout() {
+    DentiFirebaseService.signOut().catchError((e) {
+      debugPrint('Firebase sign out error: $e');
+    });
     setState(() {
       _currentUser = null;
+      _navIndex = 0;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -392,10 +422,13 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
     if (_currentUser == null) {
       return LoginScreen(
         users: _users,
+        initialUsername: _lastRegisteredUsername,
         onLoginSuccess: (user) {
           setState(() {
             _currentUser = user;
             _activeRole = user.role;
+            _navIndex = 0;
+            _lastRegisteredUsername = null;
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -411,8 +444,22 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
                 onRegisterSuccess: (newPatient) {
                   _addUser(newPatient);
                   setState(() {
-                    _currentUser = newPatient;
-                    _activeRole = 'Patient';
+                    _currentUser = null;
+                    _lastRegisteredUsername = newPatient.username;
+                    _notifications.insert(
+                      0,
+                      PatientNotification(
+                        id: 'notif_welcome_${DateTime.now().millisecondsSinceEpoch}',
+                        title: 'Welcome to DentiCare!',
+                        message:
+                            'Your new patient account is ready. Tap "Book Now" anytime to schedule your first dental appointment.',
+                        timeAgo: 'Just now',
+                        icon: Icons.waving_hand_rounded,
+                        color: const Color(0xFF003B81),
+                        isRead: false,
+                        patientEmail: newPatient.email.trim(),
+                      ),
+                    );
                   });
                   Navigator.of(ctx).pop();
                 },
@@ -435,6 +482,17 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
     final isStaff = _activeRole == 'Clinic Staff';
     final isAdmin = _activeRole == 'Administrator';
 
+    final currentPatientAppointments = _appointments
+        .where((a) => _isCurrentPatientAppointment(a, _currentUser!))
+        .toList();
+
+    final currentEmail = _currentUser!.email.trim().toLowerCase();
+    final currentPatientNotifications = _notifications
+        .where((n) =>
+            n.patientEmail != null &&
+            n.patientEmail!.trim().toLowerCase() == currentEmail)
+        .toList();
+
     final patientScreens = [
       DentiCareMainHomeScreen(
         isDarkMode: widget.isDarkMode,
@@ -444,11 +502,12 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
         onNavigateToBooking: () => setState(() => _navIndex = 1),
         onNavigateToAppointments: () => setState(() => _navIndex = 2),
         onNavigateToAuth: () => setState(() => _navIndex = 3),
-        notifications: _notifications,
+        notifications: currentPatientNotifications,
         onMarkAsRead: _markNotificationAsRead,
         onMarkAllAsRead: _markAllNotificationsAsRead,
       ),
       BookingFlowScreen(
+        key: ValueKey('booking_${_currentUser!.id}'),
         isDarkMode: widget.isDarkMode,
         isLargeFont: widget.isLargeFont,
         onToggleDarkMode: widget.onToggleDarkMode,
@@ -456,9 +515,10 @@ class _DentiCareRootShellState extends State<DentiCareRootShell> {
         onAppointmentBooked: _addAppointment,
         services: _services,
         dentists: _dentists,
+        currentUser: _currentUser,
       ),
       AppointmentsListScreen(
-        appointments: _appointments,
+        appointments: currentPatientAppointments,
         onNavigateToBook: () => setState(() => _navIndex = 1),
         onCancelAppointment: _cancelAppointment,
       ),

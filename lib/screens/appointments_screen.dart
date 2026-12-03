@@ -35,8 +35,12 @@ class _AppointmentsListScreenState extends State<AppointmentsListScreen>
 
   @override
   Widget build(BuildContext context) {
-    final confirmed =
-        widget.appointments.where((a) => a.status == 'Confirmed').toList();
+    final upcoming = widget.appointments
+        .where((a) =>
+            a.status == 'Pending' ||
+            a.status == 'Confirmed' ||
+            a.status == 'In Treatment')
+        .toList();
     final cancelled =
         widget.appointments.where((a) => a.status == 'Cancelled').toList();
     final completed =
@@ -74,7 +78,7 @@ class _AppointmentsListScreenState extends State<AppointmentsListScreen>
           labelColor: const Color(0xFF003B81),
           indicatorColor: const Color(0xFF003B81),
           tabs: [
-            Tab(text: 'Upcoming (${confirmed.length})'),
+            Tab(text: 'Upcoming (${upcoming.length})'),
             Tab(text: 'History (${completed.length})'),
             Tab(text: 'Cancelled (${cancelled.length})'),
           ],
@@ -83,7 +87,7 @@ class _AppointmentsListScreenState extends State<AppointmentsListScreen>
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildAppointmentList(confirmed, isUpcoming: true),
+          _buildAppointmentList(upcoming, isUpcoming: true),
           _buildAppointmentList(completed, isUpcoming: false),
           _buildAppointmentList(cancelled, isUpcoming: false),
         ],
@@ -129,7 +133,22 @@ class _AppointmentsListScreenState extends State<AppointmentsListScreen>
       itemCount: list.length,
       itemBuilder: (context, index) {
         final apt = list[index];
-        final isConfirmed = apt.status == 'Confirmed';
+
+        Color badgeBg = Colors.red.shade100;
+        Color badgeFg = Colors.red.shade800;
+        if (apt.status == 'Confirmed') {
+          badgeBg = const Color(0xFFDCFCE7);
+          badgeFg = const Color(0xFF166534);
+        } else if (apt.status == 'Pending') {
+          badgeBg = const Color(0xFFFEF3C7);
+          badgeFg = const Color(0xFFB45309);
+        } else if (apt.status == 'In Treatment') {
+          badgeBg = const Color(0xFFDBEAFE);
+          badgeFg = const Color(0xFF1D4ED8);
+        } else if (apt.status == 'Completed') {
+          badgeBg = const Color(0xFFF3E8FF);
+          badgeFg = const Color(0xFF6B21A8);
+        }
 
         return Card(
           elevation: 2,
@@ -156,9 +175,7 @@ class _AppointmentsListScreenState extends State<AppointmentsListScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: isConfirmed
-                            ? const Color(0xFFDCFCE7)
-                            : Colors.red.shade100,
+                        color: badgeBg,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
@@ -166,9 +183,7 @@ class _AppointmentsListScreenState extends State<AppointmentsListScreen>
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: isConfirmed
-                              ? const Color(0xFF166534)
-                              : Colors.red.shade800,
+                          color: badgeFg,
                         ),
                       ),
                     ),
